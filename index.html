@@ -1,0 +1,50 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Archon: Island Conquest</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0c2230;color:#eadfc8;font:14px system-ui,sans-serif;display:flex;flex-direction:column;height:100vh}
+header{display:flex;gap:12px;align-items:center;padding:8px 12px;background:#14323f}
+header b{font:700 22px Georgia,serif}#st{opacity:.8}
+main{flex:1;display:flex;min-height:0}#w{flex:1;min-width:0;display:flex;align-items:center;justify-content:center}canvas{max-width:100%;max-height:100%;cursor:pointer}
+aside{width:220px;padding:10px;background:#14323f;display:flex;flex-direction:column;gap:6px;overflow:auto}
+button{background:#2a5164;color:inherit;border:0;border-radius:6px;padding:8px;cursor:pointer;text-align:left;font:inherit}button:disabled{opacity:.35;cursor:default}button:focus-visible,input:focus-visible{outline:2px solid #f2c14e}
+input{background:#0c2230;color:inherit;border:1px solid #2a5164;border-radius:6px;padding:5px;width:120px}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px}small{opacity:.7;line-height:1.4}
+@media(max-width:640px){main{flex-direction:column}aside{width:auto}}
+</style></head><body>
+<header><b>Archon</b><input id="nm" maxlength="12" placeholder="Your name"><span id="st">Connecting…</span></header>
+<main><div id="w"><canvas id="c"></canvas></div>
+<aside><div id="sc"></div><div id="sel">Select one of your tiles</div>
+<button id="b1">Village: 60g, +3 gold/s</button><button id="b2">Barracks: 90g, recruits units</button><button id="b3">Fortress: 120g, +60% defence</button><button id="rc">Recruit unit: 20g (barracks)</button>
+<small>Click your tile, then a neighbouring tile to claim it (units move in and garrison it; mountains cost 2), attack an enemy, or reinforce your own. Upkeep: 0.25 gold per unit. Take 50% of the island to win. Empty slots are played by bots; a friend who joins takes over one.</small></aside></main>
+<script>
+const $=id=>document.getElementById(id),C=$('c'),X=C.getContext('2d');
+const TC=['#2a5d8f','#7cae5a','#3f7d46','#8a8a93','#d4b45f'],PC=['#e5484d','#3e8ef7','#f5a524','#a46bea'],BN=['','Village','Barracks','Fortress'],TN=['','Grass','Forest','Mountain','Desert'];
+let ws,W,H,map,me,S,sel=-1,Z=20;
+const send=o=>ws&&ws.readyState===1&&ws.send(JSON.stringify(o));
+try{$('nm').value=localStorage.nm||''}catch(e){}
+$('nm').onchange=()=>{try{localStorage.nm=$('nm').value}catch(e){}send({t:'name',n:$('nm').value})};
+function size(){const wide=innerWidth>640;Z=Math.max(6,Math.floor(Math.min((innerWidth-(wide?250:20))/W,(innerHeight-(wide?70:260))/H)));C.width=W*Z;C.height=H*Z}
+function conn(){ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host);
+  ws.onopen=()=>{$('st').textContent='Connected';send({t:'name',n:$('nm').value||'Player'})};
+  ws.onclose=()=>{$('st').textContent='Disconnected, retrying…';setTimeout(conn,2000)};
+  ws.onmessage=e=>{const m=JSON.parse(e.data);
+    if(m.t==='init'){W=m.w;H=m.h;map=m.map;me=m.me;sel=-1;size()}
+    else if(m.t==='full')$('st').textContent='Match full (4 players)';
+    else if(m.t==='s'){S=m;ui();draw()}}}
+function draw(){if(!S||!map)return;X.textAlign='center';X.textBaseline='middle';X.font='bold '+(Z*.42|0)+'px sans-serif';
+  for(let i=0;i<W*H;i++){const x=i%W*Z,y=(i/W|0)*Z,o=S.o[i];X.fillStyle=TC[map[i]];X.fillRect(x,y,Z,Z);
+    if(o>=0){X.fillStyle=PC[o]+'99';X.fillRect(x,y,Z,Z);X.strokeStyle=PC[o];X.strokeRect(x+.5,y+.5,Z-1,Z-1)}
+    if(o===-2){X.fillStyle='rgba(0,0,0,.55)';X.fillRect(x,y,Z,Z)}
+    else if(map[i]){X.fillStyle='#fff';if(S.b[i]>0)X.fillText(BN[S.b[i]][0],x+Z/2,y+Z*.3);if(S.g[i]>0)X.fillText(S.g[i],x+Z/2,y+Z*.72)}
+    if(i===sel){X.strokeStyle='#fff';X.lineWidth=2;X.strokeRect(x+1,y+1,Z-2,Z-2);X.lineWidth=1}}}
+function ui(){const t=sel>=0&&S.o[sel]===me,bd=t?S.b[sel]:-1;
+  $('sc').innerHTML=S.ps.map((q,k)=>'<div><span class="dot" style="background:'+PC[k]+'"></span>'+q.n.replace(/</g,'&lt;')+' · '+(q.d?'defeated':q.c+' tiles')+(k===me?' (you)':'')+'</div>').join('')
+    +'<div>Gold '+S.gold+' ('+(S.inc>=0?'+':'')+S.inc+'/s) · Units '+S.units+'</div>'+(S.over?'<div><b>'+S.win.replace(/</g,'&lt;')+' wins. New island in '+S.over+'s</b></div>':'');
+  $('sel').textContent=t?TN[map[sel]]+', '+S.g[sel]+' units'+(bd?', '+BN[bd]:''):'Select one of your tiles';
+  [1,2,3].forEach(k=>$('b'+k).disabled=!(t&&bd===0&&S.gold>=[0,60,90,120][k]));$('rc').disabled=!(t&&bd===2&&S.gold>=20)}
+C.onclick=e=>{if(!S)return;const r=C.getBoundingClientRect(),x=Math.floor((e.clientX-r.left)/r.width*W),y=Math.floor((e.clientY-r.top)/r.height*H),i=y*W+x;if(x<0||y<0||x>=W||y>=H)return;
+  const adj=sel>=0&&Math.abs(x-sel%W)+Math.abs(y-(sel/W|0))===1;
+  if(adj&&map[i])send({t:'go',i:sel,j:i});else if(S.o[i]===me)sel=i;else sel=-1;ui();draw()};
+[1,2,3].forEach(k=>$('b'+k).onclick=()=>send({t:'build',i:sel,b:k}));$('rc').onclick=()=>send({t:'recruit',i:sel});
+addEventListener('resize',()=>{if(W){size();draw()}});
+conn();
+</script></body></html>
